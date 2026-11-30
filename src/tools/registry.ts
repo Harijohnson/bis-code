@@ -1,4 +1,4 @@
-import type { ToolDefinition } from '../openrouter/types';
+import type { ToolDefinition } from '../providers/types';
 import { diagnosticsTool } from './diagnostics';
 import { editFileTool } from './editFile';
 import { globTool } from './glob';

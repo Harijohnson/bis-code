@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { ModelCatalog } from '../openrouter/models';
+import type { CatalogView } from '../providers/types';
 import { formatPrice, formatTokens, shortModelName } from '../shared/format';
 import { compareByProviderAndName } from '../shared/modelSearch';
 import type { ModelInfo } from '../shared/protocol';
@@ -24,7 +24,7 @@ function toItem(m: ModelInfo, current: string | undefined): ModelItem {
 }
 
 /** Native QuickPick version of the chat's model picker (`bisCode.selectModel`). */
-export function pickModel(catalog: ModelCatalog, current: string | undefined, recent: string[], toolsOnlyDefault: boolean): Promise<string | undefined> {
+export function pickModel(catalog: CatalogView, current: string | undefined, recent: string[], toolsOnlyDefault: boolean, providerLabel = 'OpenRouter'): Promise<string | undefined> {
 	const qp = vscode.window.createQuickPick<ModelItem>();
 	let toolsOnly = toolsOnlyDefault;
 	const toolsButton = (): vscode.QuickInputButton => ({
@@ -59,7 +59,7 @@ export function pickModel(catalog: ModelCatalog, current: string | undefined, re
 		qp.items = [...custom, ...baseItems];
 	};
 
-	qp.title = 'bis-code: Select OpenRouter model';
+	qp.title = `bis-code: Select ${providerLabel} model`;
 	qp.placeholder = 'Search models by name or id (e.g. "sonnet", "gpt", "gemini")';
 	qp.matchOnDescription = true;
 	build();

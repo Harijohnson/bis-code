@@ -7,6 +7,9 @@ export interface DevEnv {
 	apiKey?: string;
 	defaultModel?: string;
 	baseUrl?: string;
+	replicateApiKey?: string;
+	replicateDefaultModel?: string;
+	replicateBaseUrl?: string;
 }
 
 /**
@@ -28,5 +31,8 @@ export function loadDevEnv(context: vscode.ExtensionContext): DevEnv {
 		apiKey: value('OPENROUTER_API_KEY'),
 		defaultModel: value('OPENROUTER_DEFAULT_MODEL'),
 		baseUrl: value('OPENROUTER_BASE_URL'),
+		replicateApiKey: value('REPLICATE_API_TOKEN'),
+		replicateDefaultModel: value('REPLICATE_DEFAULT_MODEL'),
+		replicateBaseUrl: value('REPLICATE_BASE_URL'),
 	};
 }

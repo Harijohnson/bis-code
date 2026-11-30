@@ -1699,3 +1699,32 @@ button.secondary {
 	}
 }
 
+
+.provider-switch {
+	flex: none;
+	max-width: 110px;
+	margin-right: 2px;
+}
+
+.provider-tabs {
+	display: flex;
+	justify-content: center;
+	gap: 4px;
+	margin-bottom: 12px;
+}
+
+.provider-tab {
+	padding: 3px 10px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: transparent;
+	color: var(--muted);
+	font: inherit;
+	cursor: pointer;
+}
+
+.provider-tab.active {
+	border-color: var(--vscode-focusBorder);
+	color: var(--vscode-foreground);
+	background: var(--vscode-toolbar-hoverBackground, transparent);
+}

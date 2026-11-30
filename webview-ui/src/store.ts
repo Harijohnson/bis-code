@@ -15,6 +15,8 @@ export interface UiState extends AppState {
 export const initialState: UiState = {
 	ready: false,
 	view: 'chat',
+	provider: 'openrouter',
+	providers: [],
 	hasApiKey: false,
 	models: [],
 	modelsStale: false,

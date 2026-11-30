@@ -1,6 +1,8 @@
 // Message protocol shared by the extension host and the webview bundle.
 // Keep this file free of `vscode`, Node and DOM imports: both sides compile it.
 
+import type { ProviderId } from '../providers/types';
+
 export type Mode = 'agent' | 'plan' | 'chat';
 
 /** explore: read-only research. delegate: may edit files and run commands (with approvals). */
@@ -37,7 +39,7 @@ export interface Usage {
 	promptTokens: number;
 	completionTokens: number;
 	totalTokens: number;
-	/** USD, as reported by OpenRouter. */
+	/** USD, as reported by the provider (OpenRouter only; Replicate does not report cost). */
 	cost?: number;
 }
 
@@ -111,7 +113,19 @@ export interface ActiveContext {
 	hasSelection: boolean;
 }
 
+/** A selectable LLM provider, as the webview sees it. */
+export interface ProviderView {
+	id: ProviderId;
+	label: string;
+	/** Where to create an API key. */
+	keyUrl: string;
+	creditsUrl: string;
+}
+
 export interface AppState {
+	/** The active provider. Keys, models and the selected model are all per provider. */
+	provider: ProviderId;
+	providers: ProviderView[];
 	hasApiKey: boolean;
 	models: ModelInfo[];
 	modelsStale: boolean;
@@ -133,6 +147,7 @@ export type ApprovalDecision = 'accept' | 'reject' | 'acceptAll' | 'alwaysAllow'
 /** Webview → Extension */
 export type WebviewMessage =
 	| { type: 'ready' }
+	| { type: 'selectProvider'; provider: ProviderId }
 	| { type: 'requestApiKey' }
 	| { type: 'clearApiKey' }
 	| { type: 'sendMessage'; text: string; includeActiveFile: boolean; mentions?: string[] }

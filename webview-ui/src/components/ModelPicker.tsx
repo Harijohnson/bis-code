@@ -3,7 +3,7 @@ import { formatPrice, formatTokens, modelLabel, shortModelName } from '../../../
 import { matchesFilters, providersOf, searchModels, type ModelFilters } from '../../../src/shared/modelSearch';
 import type { Mode, ModelInfo } from '../../../src/shared/protocol';
 import { post } from '../vscodeApi';
-import { Codicon, IconButton } from './common';
+import { Codicon, IconButton, useProvider } from './common';
 
 const MAX_ROWS = 300;
 
@@ -40,6 +40,7 @@ function Chip({ active, onClick, icon, children }: { active: boolean; onClick: (
 }
 
 function Popover({ models, selected, recent, error, defaultToolsOnly, onClose }: PickerProps & { onClose: () => void }) {
+	const { current: llmProvider } = useProvider();
 	const [query, setQuery] = useState('');
 	const [toolsOnly, setToolsOnly] = useState(defaultToolsOnly);
 	const [freeOnly, setFreeOnly] = useState(false);
@@ -160,7 +161,7 @@ function Popover({ models, selected, recent, error, defaultToolsOnly, onClose }:
 							return (
 								<div key="custom" {...common} className={`model-row${i === active ? ' active' : ''}`} onClick={() => choose(row.id)}>
 									<div className="model-row-top"><Codicon name="edit" /> <span className="model-name">Use model id “{row.id}”</span></div>
-									<div className="model-row-meta">Not in the OpenRouter list; it will be sent as typed.</div>
+									<div className="model-row-meta">Not in the {llmProvider.label} list; it will be sent as typed.</div>
 								</div>
 							);
 						}

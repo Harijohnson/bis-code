@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
 import { DEFAULT_BASE_URL } from '../openrouter/types';
+import { isProviderId, type ProviderId } from '../providers/types';
+import { DEFAULT_REPLICATE_BASE_URL } from '../replicate/client';
 import type { DevEnv } from './devEnv';
 
 const SECTION = 'bisCode';
@@ -17,8 +19,27 @@ function isSet<T>(key: string): boolean {
 export class Settings {
 	constructor(private readonly devEnv: DevEnv) { }
 
+	/** Provider used until the user picks one from the switcher. */
+	get provider(): ProviderId {
+		const p = cfg().get<string>('provider');
+		return isProviderId(p) ? p : 'openrouter';
+	}
+
+	/** OpenRouter's default model. */
 	get defaultModel(): string | undefined {
 		return cfg().get<string>('defaultModel')?.trim() || this.devEnv.defaultModel;
+	}
+
+	get replicateDefaultModel(): string | undefined {
+		return cfg().get<string>('replicate.defaultModel')?.trim() || this.devEnv.replicateDefaultModel;
+	}
+
+	defaultModelFor(provider: ProviderId): string | undefined {
+		return provider === 'replicate' ? this.replicateDefaultModel : this.defaultModel;
+	}
+
+	baseUrlFor(provider: ProviderId): string {
+		return provider === 'replicate' ? this.replicateBaseUrl : this.baseUrl;
 	}
 
 	get maxIterations(): number {
@@ -56,6 +77,14 @@ export class Settings {
 			return cfg().get<string>('baseUrl')?.trim() || DEFAULT_BASE_URL;
 		}
 		return this.devEnv.baseUrl || DEFAULT_BASE_URL;
+	}
+
+	/** An explicit setting wins, then REPLICATE_BASE_URL from .env (dev only), then the default. */
+	get replicateBaseUrl(): string {
+		if (isSet<string>('replicate.baseUrl')) {
+			return cfg().get<string>('replicate.baseUrl')?.trim() || DEFAULT_REPLICATE_BASE_URL;
+		}
+		return this.devEnv.replicateBaseUrl || DEFAULT_REPLICATE_BASE_URL;
 	}
 
 	get showOnlyToolModels(): boolean {

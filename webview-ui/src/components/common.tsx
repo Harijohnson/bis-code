@@ -1,5 +1,15 @@
-import type { MouseEvent, ReactNode } from 'react';
+import { createContext, useContext, type MouseEvent, type ReactNode } from 'react';
+import type { ProviderView } from '../../../src/shared/protocol';
 import { post } from '../vscodeApi';
+
+const OPENROUTER: ProviderView = { id: 'openrouter', label: 'OpenRouter', keyUrl: 'https://openrouter.ai/keys', creditsUrl: 'https://openrouter.ai/credits' };
+
+/** The active LLM provider and the ones the user can switch to. */
+export const ProviderContext = createContext<{ current: ProviderView; all: ProviderView[] }>({ current: OPENROUTER, all: [OPENROUTER] });
+
+export function useProvider(): { current: ProviderView; all: ProviderView[] } {
+	return useContext(ProviderContext);
+}
 
 export function Codicon({ name, spin, title }: { name: string; spin?: boolean; title?: string }) {
 	return (

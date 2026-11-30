@@ -1,11 +1,9 @@
 import * as vscode from 'vscode';
 import type { Settings } from '../config/settings';
-import type { OpenRouterClient } from '../openrouter/client';
-import type { ModelCatalog } from '../openrouter/models';
 import {
-	isAbortError, OpenRouterError,
-	type ChatMessage, type ChatRequest, type StreamEvent, type ToolCall, type ToolDefinition,
-} from '../openrouter/types';
+	isAbortError, ProviderError,
+	type CatalogView, type ChatMessage, type ChatRequest, type LlmClient, type StreamEvent, type ToolCall, type ToolDefinition,
+} from '../providers/types';
 import type { AgentTag, Mode, TranscriptEvent, Usage } from '../shared/protocol';
 import { workspaceRoots } from '../tools/common';
 import type { DiffPreviewProvider } from '../tools/diffPreview';
@@ -25,8 +23,8 @@ import type { Session } from './session';
 import { buildSystemPrompt } from './systemPrompt';
 
 export interface AgentDeps {
-	client: OpenRouterClient;
-	catalog: ModelCatalog;
+	client: LlmClient;
+	catalog: CatalogView;
 	settings: Settings;
 	gate: PermissionGate;
 	diff: DiffPreviewProvider;
@@ -50,7 +48,7 @@ export interface TurnOutcome {
 	usage: Usage;
 	cost?: number;
 	stopped: boolean;
-	error?: OpenRouterError;
+	error?: ProviderError;
 	/** The model produced text or tool calls during this turn. */
 	producedOutput: boolean;
 }
@@ -74,14 +72,14 @@ function parseArgs(raw: string): ParsedArgs {
 	}
 }
 
-function toOpenRouterError(err: unknown): OpenRouterError {
-	if (err instanceof OpenRouterError) {
+function toProviderError(err: unknown): ProviderError {
+	if (err instanceof ProviderError) {
 		return err;
 	}
 	if (isAbortError(err)) {
-		return new OpenRouterError('aborted', 'Stopped');
+		return new ProviderError('aborted', 'Stopped');
 	}
-	return new OpenRouterError('unknown', err instanceof Error ? err.message : String(err));
+	return new ProviderError('unknown', err instanceof Error ? err.message : String(err));
 }
 
 interface StepResult {
@@ -214,7 +212,7 @@ export class AgentLoop {
 			}
 			return outcome();
 		} catch (err) {
-			const e = toOpenRouterError(err);
+			const e = toProviderError(err);
 			return e.code === 'aborted' || signal.aborted ? outcome({ stopped: true }) : outcome({ error: e });
 		}
 	}
@@ -239,7 +237,7 @@ export class AgentLoop {
 			const modeTools = toolsForMode(mode, registry.all());
 			const tools = agent ? toolsForSubagent(agent.tag.kind, modeTools) : modeTools;
 			if (tools.length && modelInfo && !modelInfo.supportsTools) {
-				throw new OpenRouterError('model', `${modelInfo.name} can't use tools. Switch to a tool-capable model, or use Chat mode.`);
+				throw new ProviderError('model', `${modelInfo.name} can't use tools. Switch to a tool-capable model, or use Chat mode.`);
 			}
 			const toolDefs = ToolRegistry.definitions(tools);
 			if (tools.length) {
@@ -327,7 +325,7 @@ export class AgentLoop {
 			if (signal.aborted || isAbortError(err)) {
 				throw err;
 			}
-			this.notice(`Couldn't compact the context (${err instanceof Error ? err.message : String(err)}). Continuing with OpenRouter's middle-out fallback.`);
+			this.notice(`Couldn't compact the context (${err instanceof Error ? err.message : String(err)}). Continuing without it; very long conversations may be trimmed or rejected by the provider.`);
 		}
 	}
 
@@ -378,7 +376,7 @@ export class AgentLoop {
 			throw err;
 		}
 		if (!done) {
-			throw new OpenRouterError('network', 'The response ended unexpectedly.', undefined, true);
+			throw new ProviderError('network', 'The response ended unexpectedly.', undefined, true);
 		}
 
 		addUsage(done.usage);
@@ -555,14 +553,14 @@ export class AgentLoop {
 		try {
 			const end = await this.loop({ session: parent.session, convo: agent, opts: parent.opts, turn: parent.turn, signal: parent.signal, agent });
 			if (end.reason === 'stopped') {
-				throw new OpenRouterError('aborted', 'Stopped');
+				throw new ProviderError('aborted', 'Stopped');
 			}
 			return subagentResult(agent, end, this.deps.settings.maxIterations);
 		} catch (err) {
 			if (parent.signal.aborted || isAbortError(err)) {
 				throw err;
 			}
-			return errorResult(`The ${agent.tag.kind} sub-agent failed: ${toOpenRouterError(err).message}`, 'Sub-agent failed');
+			return errorResult(`The ${agent.tag.kind} sub-agent failed: ${toProviderError(err).message}`, 'Sub-agent failed');
 		} finally {
 			agent.busy = false;
 			this.subagentSlots.release();
@@ -582,7 +580,7 @@ export class AgentLoop {
 		const result = await gate.wait(callId, scope.signal);
 		await diff.close(callId);
 		if (result.aborted) {
-			throw new OpenRouterError('aborted', 'Stopped');
+			throw new ProviderError('aborted', 'Stopped');
 		}
 		if (result.decision === 'acceptAll') {
 			scope.opts.onAcceptAll();
@@ -603,7 +601,7 @@ export class AgentLoop {
 		emit({ type: 'approvalRequest', callId, kind: 'command', preview, allowPrefix });
 		const result = await gate.wait(callId, scope.signal);
 		if (result.aborted) {
-			throw new OpenRouterError('aborted', 'Stopped');
+			throw new ProviderError('aborted', 'Stopped');
 		}
 		if (result.decision === 'alwaysAllow' && allowPrefix) {
 			await scope.opts.onAlwaysAllow(allowPrefix);

@@ -1,6 +1,6 @@
 import { useEffect, useReducer } from 'react';
 import type { ExtensionMessage } from '../../src/shared/protocol';
-import { Codicon } from './components/common';
+import { Codicon, ProviderContext } from './components/common';
 import { Composer } from './components/Composer';
 import { Header } from './components/Header';
 import { History } from './components/History';
@@ -28,17 +28,22 @@ export function App() {
 		);
 	}
 
+	const current = state.providers.find(p => p.id === state.provider) ?? state.providers[0];
+	const providerContext = { current: current ?? { id: state.provider, label: state.provider, keyUrl: '', creditsUrl: '' }, all: state.providers };
+
 	if (!state.hasApiKey && state.session.items.length === 0) {
-		return <Onboarding />;
+		return <ProviderContext.Provider value={providerContext}><Onboarding /></ProviderContext.Provider>;
 	}
 
 	return (
-		<div className="app">
-			<Header state={state} dispatch={dispatch} />
-			{state.view === 'history'
-				? <History sessions={state.sessions} currentId={state.session.id} onClose={() => dispatch({ type: 'setView', view: 'chat' })} />
-				: <MessageList state={state} dispatch={dispatch} />}
-			<Composer state={state} hidden={state.view !== 'chat'} />
-		</div>
+		<ProviderContext.Provider value={providerContext}>
+			<div className="app">
+				<Header state={state} dispatch={dispatch} />
+				{state.view === 'history'
+					? <History sessions={state.sessions} currentId={state.session.id} onClose={() => dispatch({ type: 'setView', view: 'chat' })} />
+					: <MessageList state={state} dispatch={dispatch} />}
+				<Composer state={state} hidden={state.view !== 'chat'} />
+			</div>
+		</ProviderContext.Provider>
 	);
 }

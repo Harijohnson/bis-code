@@ -67,6 +67,15 @@ export function normalizeModels(raw: unknown): ModelInfo[] {
 	return out;
 }
 
+export interface ModelCatalogOptions {
+	/** Turns the provider's raw model list into ModelInfo records. Defaults to the OpenRouter shape. */
+	normalize?: (raw: unknown) => ModelInfo[];
+	/** Memento key for the cached list; each provider needs its own. */
+	cacheKey?: string;
+	/** Provider name for error messages. */
+	label?: string;
+}
+
 export class ModelCatalog {
 	private _models: ModelInfo[] = [];
 	private fetchedAt = 0;
@@ -79,7 +88,12 @@ export class ModelCatalog {
 		private readonly fetchModels: () => Promise<unknown>,
 		private readonly getBaseUrl: () => string,
 		private readonly now: () => number = Date.now,
+		private readonly options: ModelCatalogOptions = {},
 	) { }
+
+	private get cacheKey(): string {
+		return this.options.cacheKey ?? MODEL_CACHE_KEY;
+	}
 
 	get models(): ModelInfo[] {
 		return this._models;
@@ -110,7 +124,7 @@ export class ModelCatalog {
 
 	/** Shows the cached list right away and refreshes in the background when stale. */
 	init(): void {
-		const cache = this.store.get<ModelCache>(MODEL_CACHE_KEY);
+		const cache = this.store.get<ModelCache>(this.cacheKey);
 		if (cache && cache.baseUrl === this.getBaseUrl() && Array.isArray(cache.models)) {
 			this._models = cache.models;
 			this.fetchedAt = cache.fetchedAt;
@@ -129,14 +143,14 @@ export class ModelCatalog {
 
 	private async doRefresh(): Promise<void> {
 		try {
-			const models = normalizeModels(await this.fetchModels());
+			const models = (this.options.normalize ?? normalizeModels)(await this.fetchModels());
 			if (models.length === 0) {
-				throw new Error('OpenRouter returned no models.');
+				throw new Error(`${this.options.label ?? 'OpenRouter'} returned no models.`);
 			}
 			this._models = models;
 			this.fetchedAt = this.now();
 			this._error = undefined;
-			await this.store.update(MODEL_CACHE_KEY, { fetchedAt: this.fetchedAt, baseUrl: this.getBaseUrl(), models } satisfies ModelCache);
+			await this.store.update(this.cacheKey, { fetchedAt: this.fetchedAt, baseUrl: this.getBaseUrl(), models } satisfies ModelCache);
 		} catch (err) {
 			this._error = `Could not load models: ${err instanceof Error ? err.message : String(err)}`;
 		}

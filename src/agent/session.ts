@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { ChatMessage } from '../openrouter/types';
+import type { ChatMessage } from '../providers/types';
 import type { SessionSummary, SessionTotals, SessionView, TranscriptItem } from '../shared/protocol';
 import { settleTranscript } from '../shared/transcript';
 import { newId } from '../util/text';

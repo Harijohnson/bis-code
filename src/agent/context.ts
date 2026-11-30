@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatRequest, ToolDefinition } from '../openrouter/types';
+import type { ChatMessage, ChatRequest, ToolDefinition } from '../providers/types';
 import type { ModelInfo, Usage } from '../shared/protocol';
 import { truncateMiddle } from '../util/text';
 

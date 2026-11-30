@@ -3,7 +3,7 @@ import { splitMentions } from '../../../src/shared/mentionSearch';
 import type { AgentTag, ModelInfo, TranscriptItem, Usage } from '../../../src/shared/protocol';
 import { useSmoothText } from '../useSmoothText';
 import { post } from '../vscodeApi';
-import { Codicon, ExternalLink, TypingDots } from './common';
+import { Codicon, ExternalLink, TypingDots, useProvider } from './common';
 import { Markdown } from './Markdown';
 import { ConnectCard } from './Onboarding';
 import { ToolCallCard } from './ToolCallCard';
@@ -83,6 +83,7 @@ function TurnFooter({ item, models }: { item: Item<'footer'>; models: ModelInfo[
 }
 
 function ErrorCard({ item, actionable, running }: { item: Item<'error'>; actionable: boolean; running: boolean }) {
+	const { current: provider } = useProvider();
 	if (item.code === 'auth') {
 		return (
 			<div className="error-card auth">
@@ -102,7 +103,7 @@ function ErrorCard({ item, actionable, running }: { item: Item<'error'>; actiona
 			<div className="error-message">{item.message}</div>
 			{actionable && (
 				<div className="error-actions">
-					{item.code === 'credits' && <ExternalLink href="https://openrouter.ai/credits">Add credits</ExternalLink>}
+					{item.code === 'credits' && <ExternalLink href={provider.creditsUrl}>Add credits</ExternalLink>}
 					{toolsUnsupported && (
 						<button type="button" className="secondary" onClick={() => post({ type: 'setMode', mode: 'chat' })}>Switch to Chat mode</button>
 					)}

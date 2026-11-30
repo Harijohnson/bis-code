@@ -1,18 +1,33 @@
 import * as vscode from 'vscode';
-import type { KeyValidation } from '../openrouter/client';
-import type { DevEnv } from './devEnv';
+import type { KeyInfo, KeyProvider, KeyValidation, ProviderId, ProviderInfo } from '../providers/types';
+import { PROVIDER_INFO } from '../providers/types';
 
-export const SECRET_KEY = 'bisCode.openRouterApiKey';
+/** SecretStorage entry per provider. The OpenRouter name predates multi-provider support; keep it so stored keys survive. */
+export const SECRET_KEYS: Record<ProviderId, string> = {
+	openrouter: 'bisCode.openRouterApiKey',
+	replicate: 'bisCode.replicateApiToken',
+};
+export const SECRET_KEY = SECRET_KEYS.openrouter;
+
+function describeConnection(provider: ProviderInfo, info: KeyInfo): string {
+	if (provider.id === 'openrouter') {
+		const { usage, limit } = info;
+		const credit = typeof limit === 'number' ? ` Credit used: $${(usage ?? 0).toFixed(2)} of $${limit.toFixed(2)}.` : '';
+		return `bis-code is connected to OpenRouter.${credit}`;
+	}
+	return `bis-code is connected to ${provider.label}${info.label ? ` as ${info.label}` : ''}.`;
+}
 
 /**
- * Resolves the OpenRouter key (first match wins):
+ * Resolves one provider's key (first match wins):
  * 1. `.env` in the extension root, Development mode only (never stored)
  * 2. SecretStorage
  * 3. nothing → onboarding
  *
- * The key never leaves the extension host.
+ * The key never leaves the extension host. There is one manager per provider.
  */
-export class ApiKeyManager implements vscode.Disposable {
+export class ApiKeyManager implements vscode.Disposable, KeyProvider {
+	private readonly secretKey: string;
 	private cached: string | undefined;
 	private loaded = false;
 	/** Set when the .env key got a 401 or the user cleared keys during development. */
@@ -23,12 +38,15 @@ export class ApiKeyManager implements vscode.Disposable {
 
 	constructor(
 		private readonly secrets: vscode.SecretStorage,
-		private readonly devEnv: DevEnv,
+		/** Key from the dev `.env` (Development mode only). */
+		private readonly devKey: string | undefined,
 		private readonly validate: (key: string) => Promise<KeyValidation>,
+		private readonly provider: ProviderInfo = PROVIDER_INFO.openrouter,
 	) {
+		this.secretKey = SECRET_KEYS[provider.id];
 		// Keeps every open window in sync.
 		this.disposables.push(secrets.onDidChange(e => {
-			if (e.key === SECRET_KEY) {
+			if (e.key === this.secretKey) {
 				this.loaded = false;
 				this.cached = undefined;
 				this.emitter.fire();
@@ -37,11 +55,11 @@ export class ApiKeyManager implements vscode.Disposable {
 	}
 
 	async getKey(): Promise<string | undefined> {
-		if (this.devEnv.apiKey && !this.envDisabled) {
-			return this.devEnv.apiKey;
+		if (this.devKey && !this.envDisabled) {
+			return this.devKey;
 		}
 		if (!this.loaded) {
-			this.cached = await this.secrets.get(SECRET_KEY);
+			this.cached = await this.secrets.get(this.secretKey);
 			this.loaded = true;
 		}
 		return this.cached;
@@ -51,16 +69,17 @@ export class ApiKeyManager implements vscode.Disposable {
 		return !!(await this.getKey());
 	}
 
-	/** Asks for a key with a native password box, validates it with `GET /key`, then stores it. */
+	/** Asks for a key with a native password box, validates it against the provider, then stores it. */
 	async promptAndStore(): Promise<boolean> {
-		let prompt = 'Paste your OpenRouter API key. Create one at https://openrouter.ai/keys';
+		const { label, keyUrl, keyPlaceholder } = this.provider;
+		let prompt = `Paste your ${label} API key. Create one at ${keyUrl}`;
 		while (true) {
 			const input = await vscode.window.showInputBox({
-				title: 'bis-code: OpenRouter API key',
+				title: `bis-code: ${label} API key`,
 				prompt,
 				password: true,
 				ignoreFocusOut: true,
-				placeHolder: 'sk-or-v1-...',
+				placeHolder: keyPlaceholder,
 				validateInput: v => (v.trim() ? undefined : 'Enter an API key'),
 			});
 			if (input === undefined) {
@@ -68,18 +87,16 @@ export class ApiKeyManager implements vscode.Disposable {
 			}
 			const key = input.trim();
 			const result = await vscode.window.withProgress(
-				{ location: vscode.ProgressLocation.Notification, title: 'Checking OpenRouter API key…' },
+				{ location: vscode.ProgressLocation.Notification, title: `Checking ${label} API key…` },
 				() => this.validate(key),
 			);
 			if (result.ok) {
 				await this.store(key);
-				const { usage, limit } = result.info;
-				const credit = typeof limit === 'number' ? ` Credit used: $${(usage ?? 0).toFixed(2)} of $${limit.toFixed(2)}.` : '';
-				vscode.window.showInformationMessage(`bis-code is connected to OpenRouter.${credit}`);
+				vscode.window.showInformationMessage(describeConnection(this.provider, result.info));
 				return true;
 			}
 			if (result.reason === 'invalid') {
-				prompt = 'OpenRouter rejected that key (invalid key). Paste a different key.';
+				prompt = `${label} rejected that key (invalid key). Paste a different key.`;
 				continue;
 			}
 			const choice = await vscode.window.showWarningMessage(
@@ -99,7 +116,7 @@ export class ApiKeyManager implements vscode.Disposable {
 
 	async store(key: string): Promise<void> {
 		this.envDisabled = true;
-		await this.secrets.store(SECRET_KEY, key);
+		await this.secrets.store(this.secretKey, key);
 		this.cached = key;
 		this.loaded = true;
 		this.emitter.fire();
@@ -107,7 +124,7 @@ export class ApiKeyManager implements vscode.Disposable {
 
 	async clear(): Promise<void> {
 		this.envDisabled = true;
-		await this.secrets.delete(SECRET_KEY);
+		await this.secrets.delete(this.secretKey);
 		this.cached = undefined;
 		this.loaded = true;
 		this.emitter.fire();
@@ -115,7 +132,7 @@ export class ApiKeyManager implements vscode.Disposable {
 
 	/** Called on a 401: forget the key in memory so onboarding shows, without touching storage. */
 	invalidate(): void {
-		if (this.devEnv.apiKey && !this.envDisabled) {
+		if (this.devKey && !this.envDisabled) {
 			this.envDisabled = true;
 		} else {
 			this.cached = undefined;

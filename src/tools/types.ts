@@ -1,6 +1,6 @@
 import type * as vscode from 'vscode';
 import type { Settings } from '../config/settings';
-import type { JsonSchema } from '../openrouter/types';
+import type { JsonSchema } from '../providers/types';
 import type { SubagentKind } from '../shared/protocol';
 import type { WorkspaceRoot } from './pathGuard';
 

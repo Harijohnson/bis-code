@@ -1,3 +1,4 @@
+import type { KeyInfo, KeyValidation, LlmClient } from '../providers/types';
 import type { Usage } from '../shared/protocol';
 import { parseChatStream } from './stream';
 import {
@@ -17,16 +18,7 @@ export interface OpenRouterClientOptions {
 	retryBaseMs?: number;
 }
 
-export interface KeyInfo {
-	label?: string;
-	usage?: number;
-	limit?: number | null;
-	isFreeTier?: boolean;
-}
-
-export type KeyValidation =
-	| { ok: true; info: KeyInfo }
-	| { ok: false; reason: 'invalid' | 'network'; message: string };
+export type { KeyInfo, KeyValidation };
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 	return new Promise((resolve, reject) => {
@@ -74,7 +66,7 @@ function toOpenRouterError(err: unknown, signal?: AbortSignal): OpenRouterError 
 	return new OpenRouterError('network', `Could not reach OpenRouter: ${message}`, undefined, true);
 }
 
-export class OpenRouterClient {
+export class OpenRouterClient implements LlmClient {
 	constructor(private readonly options: OpenRouterClientOptions) { }
 
 	private get fetch(): typeof fetch {

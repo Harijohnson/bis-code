@@ -2,10 +2,12 @@ import { useEffect, useState, type Dispatch } from 'react';
 import { formatCost } from '../../../src/shared/format';
 import type { Action, UiState } from '../store';
 import { post } from '../vscodeApi';
-import { Codicon, IconButton } from './common';
+import { Codicon, IconButton, useProvider } from './common';
 import { ModelPicker } from './ModelPicker';
 
 function OverflowMenu({ onClose, hasApiKey }: { onClose: () => void; hasApiKey: boolean }) {
+	const { current } = useProvider();
+	const label = current.label;
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
 		window.addEventListener('keydown', onKey);
@@ -21,12 +23,32 @@ function OverflowMenu({ onClose, hasApiKey }: { onClose: () => void; hasApiKey: 
 		<>
 			<div className="popover-backdrop" onClick={onClose} />
 			<div className="menu" role="menu">
-				{item('key', hasApiKey ? 'Change API key' : 'Set API key', () => post({ type: 'requestApiKey' }))}
-				{hasApiKey && item('trash', 'Clear API key', () => post({ type: 'clearApiKey' }))}
+				{item('key', hasApiKey ? `Change ${label} API key` : `Set ${label} API key`, () => post({ type: 'requestApiKey' }))}
+				{hasApiKey && item('trash', `Clear ${label} API key`, () => post({ type: 'clearApiKey' }))}
 				{item('refresh', 'Refresh models', () => post({ type: 'refreshModels' }))}
 				{item('settings-gear', 'Settings', () => post({ type: 'openSettings' }))}
 			</div>
 		</>
+	);
+}
+
+/** Switches the LLM provider. Each provider keeps its own key, models and selected model. */
+function ProviderSwitch({ running }: { running: boolean }) {
+	const { current, all } = useProvider();
+	if (all.length < 2) {
+		return null;
+	}
+	return (
+		<select
+			className="provider-select provider-switch"
+			value={current.id}
+			disabled={running}
+			title={running ? 'Stop the current turn to switch provider' : 'Provider'}
+			aria-label="Provider"
+			onChange={e => post({ type: 'selectProvider', provider: e.target.value as typeof current.id })}
+		>
+			{all.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+		</select>
 	);
 }
 
@@ -36,6 +58,7 @@ export function Header({ state, dispatch }: { state: UiState; dispatch: Dispatch
 	const tokens = state.session.totals.promptTokens + state.session.totals.completionTokens;
 	return (
 		<header className="header">
+			<ProviderSwitch running={state.running} />
 			<ModelPicker
 				models={state.models}
 				selected={state.selectedModel}

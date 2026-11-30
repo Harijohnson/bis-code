@@ -1,8 +1,8 @@
 {
   "name": "bis-code",
   "displayName": "bis-code",
-  "description": "An AI coding agent for VS Code powered by OpenRouter: chat, read and search your project, edit files and run commands with any OpenRouter model.",
-  "version": "0.1.0",
+  "description": "An AI coding agent for VS Code with your choice of provider, OpenRouter or Replicate: chat, read and search your project, edit files and run commands with the model you pick.",
+  "version": "0.1.1",
   "publisher": "hari72",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -20,6 +20,7 @@
   ],
   "keywords": [
     "openrouter",
+    "replicate",
     "ai",
     "agent",
     "chat",
@@ -70,13 +71,28 @@
         "category": "bis-code"
       },
       {
+        "command": "bisCode.selectProvider",
+        "title": "Select Provider (OpenRouter or Replicate)",
+        "category": "bis-code"
+      },
+      {
         "command": "bisCode.setApiKey",
+        "title": "Set API Key for the Current Provider",
+        "category": "bis-code"
+      },
+      {
+        "command": "bisCode.setOpenRouterApiKey",
         "title": "Set OpenRouter API Key",
         "category": "bis-code"
       },
       {
+        "command": "bisCode.setReplicateApiKey",
+        "title": "Set Replicate API Token",
+        "category": "bis-code"
+      },
+      {
         "command": "bisCode.clearApiKey",
-        "title": "Clear OpenRouter API Key",
+        "title": "Clear API Key of the Current Provider",
         "category": "bis-code"
       },
       {
@@ -129,10 +145,28 @@
     "configuration": {
       "title": "bis-code",
       "properties": {
+        "bisCode.provider": {
+          "type": "string",
+          "enum": [
+            "openrouter",
+            "replicate"
+          ],
+          "enumDescriptions": [
+            "OpenRouter: hundreds of models through one API key, with native tool calling.",
+            "Replicate: your own Replicate API token. Tool calls are emulated through the prompt."
+          ],
+          "default": "openrouter",
+          "markdownDescription": "The LLM provider to use. You can also switch from the chat header or with the `bis-code: Select Provider` command. Each provider keeps its own API key, model list and selected model."
+        },
         "bisCode.defaultModel": {
           "type": "string",
           "default": "",
           "markdownDescription": "OpenRouter model id used when you haven't picked a model yet, for example `anthropic/claude-sonnet-4`."
+        },
+        "bisCode.replicate.defaultModel": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Replicate model (`owner/name`) used when you haven't picked a Replicate model yet, for example `anthropic/claude-4-sonnet`."
         },
         "bisCode.maxIterations": {
           "type": "number",
@@ -144,7 +178,7 @@
           "type": "number",
           "default": 8192,
           "minimum": 256,
-          "markdownDescription": "`max_tokens` sent to OpenRouter."
+          "markdownDescription": "Maximum tokens the model may generate per request (`max_tokens`, or the model's equivalent on Replicate)."
         },
         "bisCode.temperature": {
           "type": [
@@ -201,6 +235,11 @@
           "type": "string",
           "default": "https://openrouter.ai/api/v1",
           "description": "OpenRouter API base URL. Change only for proxies or tests."
+        },
+        "bisCode.replicate.baseUrl": {
+          "type": "string",
+          "default": "https://api.replicate.com/v1",
+          "description": "Replicate API base URL. Change only for proxies or tests."
         },
         "bisCode.showOnlyToolModels": {
           "type": "boolean",

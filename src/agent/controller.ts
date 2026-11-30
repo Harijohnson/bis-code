@@ -1,9 +1,8 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
-import type { ApiKeyManager } from '../config/apiKeyManager';
 import { Settings } from '../config/settings';
-import type { OpenRouterClient } from '../openrouter/client';
-import type { ModelCatalog } from '../openrouter/models';
+import { recentModelsKey, selectedModelKey, type ProviderHub } from '../providers/hub';
+import { isProviderId, type CatalogView, type KeyProvider, type LlmClient, type ProviderId } from '../providers/types';
 import { shortModelName } from '../shared/format';
 import type {
 	ActiveContext, AppState, ApprovalDecision, ErrorCode, ExtensionMessage, Mode, TranscriptEvent, WebviewMessage,
@@ -22,8 +21,6 @@ import type { ProjectMap } from './projectMap';
 import { titleFrom, toView, type Session, type SessionManager } from './session';
 import { MANAGE_TRUST_COMMAND, requestWorkspaceTrust } from './trust';
 
-const SELECTED_MODEL_KEY = 'bisCode.selectedModel';
-const RECENT_MODELS_KEY = 'bisCode.recentModels';
 /** Every window and every new chat starts in this mode; it is not restored from earlier sessions. */
 const DEFAULT_MODE: Mode = 'agent';
 const MAX_RECENT = 5;
@@ -32,9 +29,11 @@ const MAX_ATTACHED_SELECTION = 20_000;
 export interface ControllerDeps {
 	context: vscode.ExtensionContext;
 	settings: Settings;
-	apiKeys: ApiKeyManager;
-	client: OpenRouterClient;
-	catalog: ModelCatalog;
+	/** Per-provider clients, keys and catalogs. `apiKeys`, `client` and `catalog` are the active provider's. */
+	providers: ProviderHub;
+	apiKeys: KeyProvider;
+	client: LlmClient;
+	catalog: CatalogView;
 	sessions: SessionManager;
 	gate: PermissionGate;
 	diff: DiffPreviewProvider;
@@ -58,6 +57,8 @@ export class ChatController implements vscode.Disposable {
 	private autoEdit: boolean;
 	private hasKey = false;
 	private turn: { abort: AbortController; done: Promise<void> } | undefined;
+	/** A message is being prepared (key check, @-mentions) and the turn has not started yet. */
+	private starting = false;
 	private lastEditor: vscode.TextEditor | undefined;
 	private activeContext: ActiveContext | undefined;
 	private selectionTimer: NodeJS.Timeout | undefined;
@@ -97,6 +98,10 @@ export class ChatController implements vscode.Disposable {
 			this.mentions,
 			this.modelEmitter,
 			deps.apiKeys.onDidChange(() => void this.refreshKeyState()),
+			deps.providers.onDidChangeProvider(() => {
+				this.modelEmitter.fire();
+				void this.refreshKeyState().then(() => this.postState());
+			}),
 			deps.catalog.onDidChange(() => {
 				this.post({ type: 'models', models: deps.catalog.models, stale: deps.catalog.stale, error: deps.catalog.error });
 				this.modelEmitter.fire();
@@ -115,10 +120,13 @@ export class ChatController implements vscode.Disposable {
 			}),
 			vscode.workspace.onDidGrantWorkspaceTrust(() => this.post({ type: 'trust', trusted: true })),
 			vscode.workspace.onDidChangeConfiguration(e => {
-				if (Settings.affects(e, 'baseUrl')) {
+				if (Settings.affects(e, 'baseUrl') || Settings.affects(e, 'replicate.baseUrl')) {
 					void deps.catalog.refresh();
 				}
-				if (Settings.affects(e, 'showOnlyToolModels') || Settings.affects(e, 'defaultModel')) {
+				if (Settings.affects(e, 'provider')) {
+					void this.selectProvider(deps.settings.provider);
+				}
+				if (Settings.affects(e, 'showOnlyToolModels') || Settings.affects(e, 'defaultModel') || Settings.affects(e, 'replicate.defaultModel')) {
 					this.postState();
 				}
 			}),
@@ -137,17 +145,24 @@ export class ChatController implements vscode.Disposable {
 		return this.turn !== undefined;
 	}
 
+	get provider(): ProviderId {
+		return this.deps.providers.active;
+	}
+
 	get selectedModel(): string | undefined {
-		return this.deps.context.globalState.get<string>(SELECTED_MODEL_KEY) || this.deps.settings.defaultModel;
+		const provider = this.provider;
+		return this.deps.context.globalState.get<string>(selectedModelKey(provider)) || this.deps.settings.defaultModelFor(provider);
 	}
 
 	get recentModels(): string[] {
-		return this.deps.context.globalState.get<string[]>(RECENT_MODELS_KEY, []);
+		return this.deps.context.globalState.get<string[]>(recentModelsKey(this.provider), []);
 	}
 
 	getState(): AppState {
 		const { catalog, sessions, settings } = this.deps;
 		return {
+			provider: this.provider,
+			providers: this.deps.providers.list(),
 			hasApiKey: this.hasKey,
 			models: catalog.models,
 			modelsStale: catalog.stale,
@@ -201,6 +216,9 @@ export class ChatController implements vscode.Disposable {
 						this.post({ type: 'insertText', text: this.pendingInsert });
 						this.pendingInsert = undefined;
 					}
+					break;
+				case 'selectProvider':
+					await this.selectProvider(msg.provider);
 					break;
 				case 'requestApiKey':
 					await this.deps.apiKeys.promptAndStore();
@@ -275,6 +293,18 @@ export class ChatController implements vscode.Disposable {
 	// ── Turns ────────────────────────────────────────────────────────────────
 
 	async sendMessage(text: string, includeActiveFile: boolean, mentions: string[] = []): Promise<void> {
+		if (this.starting) {
+			return;
+		}
+		this.starting = true;
+		try {
+			await this.startMessage(text, includeActiveFile, mentions);
+		} finally {
+			this.starting = false;
+		}
+	}
+
+	private async startMessage(text: string, includeActiveFile: boolean, mentions: string[]): Promise<void> {
 		const trimmed = text.trim();
 		if (!trimmed || this.turn) {
 			return;
@@ -316,15 +346,19 @@ export class ChatController implements vscode.Disposable {
 
 	/** Adds a "Switched to X" divider when the model changed since the last request. */
 	private noteModel(session: Session, model: string): void {
+		const provider = this.provider;
+		// OpenRouter ids stay bare so sessions saved before multi-provider support still match.
+		const entry = provider === 'openrouter' ? model : `${provider}:${model}`;
 		const last = session.modelHistory[session.modelHistory.length - 1];
-		if (last === model) {
+		if (last === entry) {
 			return;
 		}
 		if (last) {
 			const name = this.deps.catalog.find(model)?.name;
-			this.emit({ type: 'transcriptAppend', item: { kind: 'divider', id: newId('d'), text: `Switched to ${name ? shortModelName(name) : model}` } });
+			const where = provider === 'openrouter' ? '' : ` (${this.deps.providers.info.label})`;
+			this.emit({ type: 'transcriptAppend', item: { kind: 'divider', id: newId('d'), text: `Switched to ${name ? shortModelName(name) : model}${where}` } });
 		}
-		session.modelHistory.push(model);
+		session.modelHistory.push(entry);
 	}
 
 	private async runTurn(session: Session, model: string, rollback?: Rollback): Promise<void> {
@@ -454,11 +488,25 @@ export class ChatController implements vscode.Disposable {
 		if (!id) {
 			return;
 		}
+		const provider = this.provider;
 		const recent = [id, ...this.recentModels.filter(m => m !== id)].slice(0, MAX_RECENT);
-		await this.deps.context.globalState.update(SELECTED_MODEL_KEY, id);
-		await this.deps.context.globalState.update(RECENT_MODELS_KEY, recent);
+		await this.deps.context.globalState.update(selectedModelKey(provider), id);
+		await this.deps.context.globalState.update(recentModelsKey(provider), recent);
 		this.post({ type: 'selectedModel', modelId: id, recentModels: recent });
 		this.modelEmitter.fire();
+	}
+
+	/** Switches the LLM provider. Not allowed mid-turn: a turn's model id belongs to the provider that started it. */
+	async selectProvider(provider: ProviderId): Promise<void> {
+		if (!isProviderId(provider) || provider === this.provider) {
+			return;
+		}
+		if (this.turn || this.starting) {
+			vscode.window.showInformationMessage('bis-code: stop the current turn before switching provider.');
+			this.postState();
+			return;
+		}
+		await this.deps.providers.setActive(provider);
 	}
 
 	private setMode(mode: Mode): void {
@@ -504,7 +552,7 @@ export class ChatController implements vscode.Disposable {
 
 	async clearApiKey(): Promise<void> {
 		const choice = await vscode.window.showWarningMessage(
-			'Remove the stored OpenRouter API key from this machine?', { modal: true }, 'Remove Key');
+			`Remove the stored ${this.deps.providers.info.label} API key from this machine?`, { modal: true }, 'Remove Key');
 		if (choice === 'Remove Key') {
 			await this.deps.apiKeys.clear();
 		}

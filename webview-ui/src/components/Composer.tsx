@@ -3,7 +3,7 @@ import { activeMentions, baseName, findMentionQuery, splitMentions } from '../..
 import type { MentionItem, Mode } from '../../../src/shared/protocol';
 import type { UiState } from '../store';
 import { loadPersisted, post, savePersisted } from '../vscodeApi';
-import { Codicon } from './common';
+import { Codicon, useProvider } from './common';
 import { MentionPicker } from './MentionPicker';
 
 const MAX_HEIGHT = 240;
@@ -11,6 +11,7 @@ const SEARCH_DEBOUNCE_MS = 60;
 const MAX_REMEMBERED_MENTIONS = 50;
 
 export function Composer({ state, hidden }: { state: UiState; hidden: boolean }) {
+	const { current: provider } = useProvider();
 	const [text, setText] = useState(() => loadPersisted().draft ?? '');
 	/** Paths picked from the mention menu. Only those still written as `@path` in the text are sent. */
 	const [mentions, setMentions] = useState<string[]>(() => loadPersisted().mentions ?? []);
@@ -275,7 +276,7 @@ export function Composer({ state, hidden }: { state: UiState; hidden: boolean })
 			</div>
 			{!state.hasApiKey && (
 				<div className="composer-hint">
-					Connect OpenRouter to continue. <button type="button" className="link" onClick={() => post({ type: 'requestApiKey' })}>Set API key</button>
+					Connect {provider.label} to continue. <button type="button" className="link" onClick={() => post({ type: 'requestApiKey' })}>Set API key</button>
 				</div>
 			)}
 			{state.hasApiKey && !state.selectedModel && <div className="composer-hint">Pick a model above to start.</div>}

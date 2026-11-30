@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](http://keepachangelog.com/).
 
 ### Added
 
+- **Replicate provider.** Use your own Replicate API token (`r8_...`, stored in SecretStorage) alongside OpenRouter. Switch from the chat header, the status bar or `bis-code: Select Provider`; each provider keeps its own key, model list, selected model and recents. Settings: `bisCode.provider`, `bisCode.replicate.defaultModel`, `bisCode.replicate.baseUrl`. Commands: `Select Provider`, `Set OpenRouter API Key`, `Set Replicate API Token`.
+- Replicate has no native tool calling, so tools are emulated through the prompt (`<tool_call>` blocks parsed from the stream). Streaming uses Replicate's event stream with a polling fallback, and stopping a turn cancels the prediction.
 - Sub-agents: `explore` (read-only, runs in parallel) and `delegate` (edits and commands with approvals); the main agent can send follow-ups with `agent_id`.
 - Project map: a `.gitignore`-aware map of the workspace's files, built when a project is opened, kept current and added to the system prompt. `bis-code: Show Project Map` command.
 - `grep` options `context_lines` and `files_only`.
